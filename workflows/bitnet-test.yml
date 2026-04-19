@@ -1,0 +1,39 @@
+name: BitNet GGUF Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-bitnet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          
+      - name: Install dependencies
+        run: |
+          pip install numpy scipy
+          
+      - name: Run atlas_packer benchmark
+        run: |
+          python atlas_packer.py benchmark models/test.gguf
+          
+      - name: Verify compression ratio
+        run: |
+          python -c "
+import numpy as np
+from atlas_packer import quantize_ternary, pack_ternary
+
+test = np.random.choice([-1, 0, 1], size=10000).astype(np.float32)
+packed = pack_ternary(quantize_ternary(test))
+ratio = test.nbytes / len(packed)
+assert ratio >= 3.9, f'Compression ratio {ratio} too low'
+print(f'Compression: {ratio:.1f}x OK')
+"
