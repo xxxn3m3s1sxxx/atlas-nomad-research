@@ -2,38 +2,39 @@ name: BitNet GGUF Test
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
-    branches: [main]
+    branches: [master]
 
 jobs:
   test-bitnet:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          
-      - name: Install dependencies
-        run: |
-          pip install numpy scipy
-          
-      - name: Run atlas_packer benchmark
-        run: |
-          python atlas_packer.py benchmark models/test.gguf
-          
-      - name: Verify compression ratio
-        run: |
-          python -c "
-import numpy as np
-from atlas_packer import quantize_ternary, pack_ternary
 
-test = np.random.choice([-1, 0, 1], size=10000).astype(np.float32)
-packed = pack_ternary(quantize_ternary(test))
-ratio = test.nbytes / len(packed)
-assert ratio >= 3.9, f'Compression ratio {ratio} too low'
-print(f'Compression: {ratio:.1f}x OK')
-"
+      - name: Install dependencies
+        run: pip install numpy
+
+      - name: Run atlas_packer benchmark (synthetic)
+        run: python atlas_packer.py benchmark synthetic --count 10000 --seed 0
+
+      - name: Verify compression ratio (2-bit payload vs FP32)
+        run: |
+          python - <<'PY'
+          import numpy as np
+          from atlas_packer import quantize_ternary, pack_ternary, unpack_ternary, compression_ratio_fp32
+
+          original = np.random.default_rng(0).choice(np.array([-1.0, 0.0, 1.0], dtype=np.float32), size=10000)
+          ternary = quantize_ternary(original)
+          packed = pack_ternary(ternary)
+          restored = unpack_ternary(packed, original.size)
+          ratio = compression_ratio_fp32(original.size, packed)
+          assert np.array_equal(ternary, restored), 'Round-trip failed'
+          assert ratio >= 15.9, f'Compression ratio {ratio:.2f}x too low (expected ~16x vs FP32 payload-only)'
+          print(f'Compression: {ratio:.2f}x vs FP32 (payload-only) OK; roundtrip={ternary.size} values')
+          PY

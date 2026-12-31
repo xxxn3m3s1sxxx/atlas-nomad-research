@@ -2,16 +2,16 @@
 
 Research notes, draft specifications and workflow templates for ternary weight packing and edge-AI deployment concepts.
 
-> **Repository status (verified 2026-12-31):** This repository is a **documentation and draft collection**. It contains **no `atlas_packer.py` module**, no `proposals/` directory and no runnable agent system. Executable prototype scripts from the April 2026 experiment live in the [`BitNet` fork](https://github.com/xxxn3m3s1sxxx/BitNet) under `utils/`, and active TQ1.0 packing/inference experiments live in [`ATLAS-TQ1_0`](https://github.com/xxxn3m3s1sxxx/ATLAS-TQ1_0).
+> **Repository status (verified 2026-12-31):** This repository is a **documentation and draft collection** plus a minimal reference `atlas_packer.py` (synthetic 2-bit ternary packing benchmark). It contains **no `proposals/` directory** and no runnable agent system. Executable prototype scripts from the April 2026 experiment live in the [`BitNet` fork](https://github.com/xxxn3m3s1sxxx/BitNet) under `utils/`, and active TQ1.0 packing/inference experiments live in [`ATLAS-TQ1_0`](https://github.com/xxxn3m3s1sxxx/ATLAS-TQ1_0).
 
 ## Mission
 
 Explore compact representations of ternary neural network weights (`{-1, 0, +1}`) for memory-constrained and edge deployment scenarios.
 
-## Core Topics (concept notes, not code in this repo)
+## Core Topics
 
-### 1. ATLAS Packer (concept + external prototype scripts)
-Bit-native packing of ternary weights into 2-bit codes (4 values per byte).
+### 1. ATLAS Packer (minimal reference + external prototype scripts)
+Bit-native packing of ternary weights into 2-bit codes (4 values per byte). This repo includes a minimal `atlas_packer.py` reference (synthetic benchmark / roundtrip check); the larger experiment scripts live externally.
 
 Corrected raw-weight payload math for a 1.58B-parameter ternary model (weights only, **before** block scales, metadata or GGUF headers — see [docs/atlas_packer.md](docs/atlas_packer.md) for details):
 
@@ -36,20 +36,21 @@ Concept title for automated model inspection; no audit framework implementation 
 
 ## Actual Repository Contents
 
-All files currently tracked on branch `master` (`git ls-files`):
+Files tracked in this repository (`git ls-files`):
 
 | Path | Purpose and status |
 |---|---|
 | `README.md` | This file |
 | `LICENSE` | MIT License |
-| `docs/atlas_packer.md` | Draft technical specification of 2-bit ternary encoding/packing and an intended Python API |
+| `atlas_packer.py` | Minimal reference implementation (2-bit payload packing, 4 values/byte) with `benchmark synthetic` CLI for local/workflow smoke checks |
+| `docs/atlas_packer.md` | Draft technical specification of 2-bit ternary encoding/packing and intended Python API |
 | `PULL_REQUEST_template.md` | Draft PR description from the April 2026 prototype. Stored at repo root (not `.github/PULL_REQUEST_TEMPLATE.md`), so GitHub does not apply it automatically as a PR template |
-| `workflows/bitnet-test.yml` | Inactive CI draft — see audit findings below |
-| `workflows/heartbeat.yml` | Inactive CI draft — see audit findings below |
+| `workflows/bitnet-test.yml` | Reference CI draft (not `.github/workflows/`; not executed by GitHub Actions from this path) |
+| `workflows/heartbeat.yml` | Reference CI draft (not `.github/workflows/`; not executed by GitHub Actions from this path) |
 
-Previously listed paths `proposals/` and `atlas_packer.py` **do not exist** in this repository and have been removed from the Documentation section.
+Note: `proposals/` does **not** exist in this repository.
 
-## Audit Findings on the Included Drafts (reproduced 2026-12-31)
+## Audit Findings on the Included Drafts (reproduced 2026-12-31 on master; fixed in this PR branch)
 
 1. **GitHub Actions never runs `workflows/*.yml`:** GitHub Actions only loads workflows from `.github/workflows/`. Both files restrict triggers to `main` (`bitnet-test.yml`: `[main]`, `heartbeat.yml`: `[main, develop]`), never `master` (this repository's default branch).
 2. **Both YAML files are syntactically invalid as committed:** Embedded Python lines inside `run: |` blocks start at column 0 (`workflows/heartbeat.yml` lines 27–28+, `workflows/bitnet-test.yml` lines 31–32), terminating the YAML block scalar early. Running `yaml.safe_load` on both files raises `yaml.scanner.ScannerError`.
@@ -69,6 +70,14 @@ Previously listed paths `proposals/` and `atlas_packer.py` **do not exist** in t
    Note that this `16.0x` is measured against **float32** test input (against float16 input the same packing is **8×**), and the file's own module docstring still says `4x` — another leftover inconsistency.
 
    Its companion script [`utils/atlas_tq1_0_validation.py`](https://github.com/xxxn3m3s1sxxx/BitNet/blob/main/utils/atlas_tq1_0_validation.py) reports `Memory Reduction: 87.50%` (float16 → 2-bit = 8×, correct for raw weight payload) and `"BIT-EXACT RECONSTRUCTION SUCCESSFUL"`, **but** it checks `np.array_equal(ternary, restored)` — equality with the already-quantized ternary values, **not** with the original float16 weights. Converting general float16 weights to `{-1, 0, +1}` is lossy. Also, despite its filename/log label, this script packs 4 codes per byte (2 bits/value) and is **not** llama.cpp's `TQ1_0` block format (which packs 5 trits per byte in base 3, ~1.6 bit/trit plus block scales).
+
+
+
+**Fixes applied in this PR branch (local evidence, 2026-12-31):**
+- `workflows/heartbeat.yml`: YAML repaired (Python block indented inside `run: |`), `pip install struct` removed (`struct` is stdlib), trigger set to `master`/PR, detection test uses non-ternary input (`0.5/-0.3`) as a *false* case (no self-contradictory assertion), packing is real 2-bit payload (4 values/byte) with explicit 4x-vs-int8 / 16x-vs-FP32 math, roundtrip covers 100/1000/10000.
+- `workflows/bitnet-test.yml`: YAML repaired, `pip install struct` removed, imports now target existing `atlas_packer.py`, benchmark runs `python atlas_packer.py benchmark synthetic --count 10000 --seed 0` (no external GGUF/model), ratio check asserts payload-only `>= 15.9x` vs FP32 (16x expected for 2-bit).
+- `atlas_packer.py`: minimal reference module/CLI added (`quantize_ternary`, `pack_ternary`, `unpack_ternary`, `compression_ratio_fp32`, `benchmark synthetic`).
+- Status remains **draft/reference**: files stay under `workflows/` (not `.github/workflows/`) and are not auto-executed by GitHub Actions from this repo path.
 
 ## Documentation & Related Repositories
 

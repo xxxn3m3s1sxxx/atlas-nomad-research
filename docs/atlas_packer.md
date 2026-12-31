@@ -1,6 +1,6 @@
 # ATLAS Packer — Draft Technical Specification
 
-> **Status (2026-12-31):** This document is a **design specification**, not documentation of an installed package in this repository. The Python module name `atlas_packer` used below is the intended API name; **`atlas_packer.py` is not present in this repository**. An experimental implementation of these three functions lives in the [`BitNet` fork](https://github.com/xxxn3m3s1sxxx/BitNet) at [`utils/atlas_ternary_packer.py`](https://github.com/xxxn3m3s1sxxx/BitNet/blob/main/utils/atlas_ternary_packer.py).
+> **Status (2026-12-31):** This document is a **design specification**. This repository now includes a minimal reference `atlas_packer.py` (synthetic benchmark / roundtrip) implementing the payload packing described here. The BitNet fork also contains an experimental [`utils/atlas_ternary_packer.py`](https://github.com/xxxn3m3s1sxxx/BitNet/blob/main/utils/atlas_ternary_packer.py).
 
 ## Overview
 
