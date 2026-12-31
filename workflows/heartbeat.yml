@@ -2,108 +2,113 @@ name: "[HEARTBEAT] BitNet GGUF Validation"
 
 on:
   push:
-    branches: [main, develop]
+    branches: [master]
   pull_request:
-    branches: [main, develop]
+    branches: [master]
 
 jobs:
   validate-converter:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: 'pip'
-          
+
       - name: Install dependencies
-        run: pip install numpy struct
-      
+        run: pip install numpy
+
       - name: Run heartbeat validation
         run: |
-          python -c "
-import struct
-import numpy as np
-import sys
+          python - <<'PY' | tee heartbeat.log
+          import numpy as np
 
-# Test 1: Ternary detection
-def detect_ternary(values, threshold=0.1):
-    unique = np.unique(np.round(values, 1))
-    ternary_vals = {-1.0, 0.0, 1.0}
-    return all(abs(v) < threshold or v in ternary_vals for v in unique)
+          # Test 1: Ternary detection (mirror: ternary => True, non-ternary => False)
+          def detect_ternary(values, threshold=0.1):
+              arr = np.asarray(values, dtype=np.float32)
+              rounded = np.round(arr, 1)
+              ternary_vals = {-1.0, 0.0, 1.0}
+              return bool(np.all(np.isin(rounded, list(ternary_vals))) and np.all(np.abs(arr - rounded) <= threshold))
 
-# Test 2: Quantization
-def quantize_ternary(values):
-    return np.where(values > 0.1, 1, np.where(values < -0.1, -1, 0))
+          # Test 2: Quantization
+          def quantize_ternary(values, threshold=0.1):
+              arr = np.asarray(values, dtype=np.float32)
+              return np.where(arr > threshold, 1, np.where(arr < -threshold, -1, 0)).astype(np.int8)
 
-# Test 3: Bit packing (2-bit per value)
-def pack_ternary(ternary_arr):
-    TERNAMAP = {-1: 0b00, 0: 0b01, 1: 0b10}
-    if len(ternary_arr) % 4 != 0:
-        pad = 4 - (len(ternary_arr) % 4)
-        ternary_arr = np.pad(ternary_arr, (0, pad), constant_values=0)
-    
-    packed = bytearray()
-    for i in range(0, len(ternary_arr), 4):
-        chunk = ternary_arr[i:i+4]
-        bits = 0
-        for j, val in enumerate(chunk):
-            bits |= (TERNAMAP.get(int(val), 0b11) << (j * 2))
-        packed.extend(struct.pack('<I', bits))
-    return bytes(packed)
+          # Test 3: 2-bit packing (payload only: 4 values per 1 byte)
+          # Mapping: -1 -> 0b00, 0 -> 0b01, +1 -> 0b10
+          TERNARY_TO_BITS = {-1: 0b00, 0: 0b01, 1: 0b10}
+          BITS_TO_TERNARY = {0b00: -1, 0b01: 0, 0b10: 1, 0b11: 0}
 
-# Test 4: Round-trip integrity
-def test_roundtrip():
-    test_sizes = [100, 1000, 10000]
-    for size in test_sizes:
-        original = np.random.choice([-1, 0, 1], size=size).astype(np.int8)
-        packed = pack_ternary(original)
-        
-        # Unpack
-        result = []
-        for i in range(0, len(packed), 4):
-            bits = struct.unpack('<I', packed[i:i+4])[0]
-            for j in range(4):
-                if len(result) < size:
-                    code = (bits >> (j * 2)) & 0b11
-                    INVERSE = {0b00: -1, 0b01: 0, 0b10: 1}
-                    result.append(INVERSE.get(code, 0))
-        result = np.array(result[:size], dtype=np.int8)
-        
-        if not np.array_equal(original, result):
-            print(f'[FAIL] Round-trip failed for size {size}')
-            sys.exit(1)
-    return True
+          def pack_ternary(values):
+              arr = np.asarray(values, dtype=np.int8)
+              pad = (-arr.size) % 4
+              if pad:
+                  arr = np.pad(arr, (0, pad), constant_values=0)
+              out = bytearray()
+              for i in range(0, len(arr), 4):
+                  byte = 0
+                  for j in range(4):
+                      v = int(arr[i + j])
+                      byte |= TERNARY_TO_BITS[v] << (j * 2)
+                  out.append(byte)
+              return bytes(out)
 
-# Execute tests
-print('[TEST 1/4] Ternary detection...')
-test_data = np.array([-1.0, 0.0, 1.0, 0.5, -0.3])
-assert detect_ternary(test_data) == True, 'Detection failed'
-print('  OK')
+          def unpack_ternary(data, count):
+              needed = (count + 3) // 4
+              out = []
+              for i in range(needed):
+                  byte = data[i]
+                  for j in range(4):
+                      out.append(BITS_TO_TERNARY[(byte >> (j * 2)) & 0b11])
+              return np.asarray(out[:count], dtype=np.int8)
 
-print('[TEST 2/4] Quantization...')
-result = quantize_ternary(np.array([0.5, -0.5, 0.0]))
-assert list(result) == [1, -1, 0], 'Quantization failed'
-print('  OK')
+          # Test 4: Round-trip integrity
+          def test_roundtrip():
+              for size in [100, 1000, 10000]:
+                  original = np.random.default_rng(0).integers(-1, 2, size=size).astype(np.int8)
+                  packed = pack_ternary(original)
+                  restored = unpack_ternary(packed, size)
+                  if not np.array_equal(original, restored):
+                      print(f'[FAIL] Round-trip failed for size {size}')
+                      return False
+              return True
 
-print('[TEST 3/4] Bit packing (2-bit/val)...')
-packed = pack_ternary(np.array([1, 0, -1, 1], dtype=np.int8))
-compression = 16 / len(packed)  # 4 values * 4 bytes / packed size
-assert compression >= 3.9, f'Compression {compression}x too low'
-print(f'  OK (4x compression verified)')
+          print('[TEST 1/4] Ternary detection...')
+          ternary_data = np.array([-1.0, 0.0, 1.0, -1.0, 0.0])
+          non_ternary_data = np.array([-1.0, 0.0, 1.0, 0.5, -0.3])
+          assert detect_ternary(ternary_data) is True, 'Ternary data should be detected as ternary'
+          assert detect_ternary(non_ternary_data) is False, 'Non-ternary data must not be detected as ternary'
+          print('  OK (ternary=True, non-ternary=False)')
 
-print('[TEST 4/4] Round-trip integrity...')
-assert test_roundtrip() == True, 'Round-trip failed'
-print('  OK')
+          print('[TEST 2/4] Quantization...')
+          result = quantize_ternary(np.array([0.5, -0.5, 0.0, 0.05, -0.05]))
+          assert list(result) == [1, -1, 0, 0, 0], f'Quantization failed: {list(result)}'
+          print('  OK')
 
-print('')
-print('=' * 40)
-print('[HEARTBEAT] All tests PASSED')
-print('=' * 40)
-"
-          
+          print('[TEST 3/4] 2-bit packing (payload, 4 values per byte)...')
+          sample = np.array([1, 0, -1, 1], dtype=np.int8)
+          packed = pack_ternary(sample)
+          ratio_int8 = sample.nbytes / len(packed)      # 4 bytes / 1 byte = 4x
+          ratio_fp32 = (sample.size * 4) / len(packed)   # 16 bytes / 1 byte = 16x
+          assert len(packed) == 1, f'Expected 1 payload byte, got {len(packed)}'
+          assert ratio_int8 == 4.0, f'Expected 4x vs int8, got {ratio_int8}'
+          assert ratio_fp32 == 16.0, f'Expected 16x vs FP32, got {ratio_fp32}'
+          print(f'  OK (payload={len(packed)} byte, {ratio_int8:.1f}x vs int8, {ratio_fp32:.1f}x vs FP32)')
+
+          print('[TEST 4/4] Round-trip integrity...')
+          assert test_roundtrip() is True, 'Round-trip failed'
+          print('  OK')
+
+          print('')
+          print('=' * 40)
+          print('[HEARTBEAT] All tests PASSED')
+          print('=' * 40)
+          PY
+
       - name: Upload coverage report
         if: success()
         uses: actions/upload-artifact@v4
