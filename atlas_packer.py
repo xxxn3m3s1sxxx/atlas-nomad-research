@@ -73,6 +73,9 @@ def _run_benchmark(source: str, count: int, seed: int) -> int:
     if source != "synthetic":
         print(f"[atlas_packer] unsupported source: {source} (use 'synthetic')", file=sys.stderr)
         return 2
+    if count < 1:
+        print(f"count must be >= 1 (got {count})", file=sys.stderr)
+        return 2
     rng = np.random.default_rng(seed)
     original = rng.choice(np.array([-1.0, 0.0, 1.0], dtype=np.float32), size=count)
     ternary = quantize_ternary(original)
@@ -80,14 +83,19 @@ def _run_benchmark(source: str, count: int, seed: int) -> int:
     restored = unpack_ternary(packed, count)
     roundtrip_ok = bool(np.array_equal(ternary, restored))
     ratio = compression_ratio_fp32(count, packed)
+    expected_bytes = (count + 3) // 4
     print(f"source=synthetic count={count} dtype=float32")
     print(f"payload_bytes={len(packed)} original_bytes={count * 4}")
     print(f"compression_vs_fp32={ratio:.2f}x")
     print(f"roundtrip={'ok' if roundtrip_ok else 'FAIL'}")
     if not roundtrip_ok:
+        print("roundtrip check failed: restored values do not match quantized input", file=sys.stderr)
         return 1
-    if ratio < 15.9:  # 4 values/byte => 16x vs FP32 (payload only)
-        print(f"compression ratio too low: {ratio:.2f}x", file=sys.stderr)
+    if len(packed) != expected_bytes:
+        print(
+            f"payload size mismatch: expected {expected_bytes} bytes for {count} values (2 bits/value, 4 values/byte), got {len(packed)}",
+            file=sys.stderr,
+        )
         return 1
     return 0
 
