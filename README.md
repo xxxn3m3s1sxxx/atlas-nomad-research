@@ -51,7 +51,7 @@ Previously listed paths `proposals/` and `atlas_packer.py` **do not exist** in t
 
 ## Audit Findings on the Included Drafts (reproduced 2026-12-31)
 
-1. **GitHub Actions never runs `workflows/*.yml`:** GitHub Actions only loads workflows from `.github/workflows/`. Both files also set `branches: [main]` while this repository's default branch is `master`.
+1. **GitHub Actions never runs `workflows/*.yml`:** GitHub Actions only loads workflows from `.github/workflows/`. Both files restrict triggers to `main` (`bitnet-test.yml`: `[main]`, `heartbeat.yml`: `[main, develop]`), never `master` (this repository's default branch).
 2. **Both YAML files are syntactically invalid as committed:** Embedded Python lines inside `run: |` blocks start at column 0 (`workflows/heartbeat.yml` lines 27–28+, `workflows/bitnet-test.yml` lines 31–32), terminating the YAML block scalar early. Running `yaml.safe_load` on both files raises `yaml.scanner.ScannerError`.
 3. **`workflows/heartbeat.yml` inline Python fails on its own test data:**
    - Executed locally (extracting the `python -c` body into a `.py` file in an isolated temp directory): exits with code **1** and `AssertionError: Detection failed` at `TEST 1/4`. Its `test_data` includes `0.5` and `-0.3`, which its own `detect_ternary` (threshold `0.1`, allowed `{-1.0, 0.0, 1.0}`) correctly rejects.
