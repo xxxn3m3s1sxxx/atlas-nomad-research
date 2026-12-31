@@ -50,34 +50,41 @@ Files tracked in this repository (`git ls-files`):
 
 Note: `proposals/` does **not** exist in this repository.
 
-## Audit Findings on the Included Drafts (reproduced 2026-12-31 on master; fixed in this PR branch)
+## Audit Findings on the Included Drafts (reproduced 2026-12-31 on master; D2 fixes merged on master)
 
-1. **GitHub Actions never runs `workflows/*.yml`:** GitHub Actions only loads workflows from `.github/workflows/`. Both files restrict triggers to `main` (`bitnet-test.yml`: `[main]`, `heartbeat.yml`: `[main, develop]`), never `master` (this repository's default branch).
-2. **Both YAML files are syntactically invalid as committed:** Embedded Python lines inside `run: |` blocks start at column 0 (`workflows/heartbeat.yml` lines 27–28+, `workflows/bitnet-test.yml` lines 31–32), terminating the YAML block scalar early. Running `yaml.safe_load` on both files raises `yaml.scanner.ScannerError`.
-3. **`workflows/heartbeat.yml` inline Python fails on its own test data:**
-   - Executed locally (extracting the `python -c` body into a `.py` file in an isolated temp directory): exits with code **1** and `AssertionError: Detection failed` at `TEST 1/4`. Its `test_data` includes `0.5` and `-0.3`, which its own `detect_ternary` (threshold `0.1`, allowed `{-1.0, 0.0, 1.0}`) correctly rejects.
-   - Its inline `pack_ternary` appends `struct.pack('<I', bits)` — **4 bytes (32 bits)** per 4 codes, i.e. **8 bits per value**, not 2 bits. That is why its TEST 3 expects only `4x` against `float32`.
-   - It also runs `pip install numpy struct`; `struct` is part of the Python standard library, not a package to install from PyPI.
-4. **`workflows/bitnet-test.yml` imports a missing module:** It runs `from atlas_packer import quantize_ternary, pack_ternary` and asserts `ratio >= 3.9` on `test.nbytes / len(packed)` where `test` is `float32` (`4*N` bytes) — a threshold calibrated for ~1 byte per value, while no `atlas_packer.py` module exists in this repository.
-5. **Where working prototype functions actually exist:**
-   In the [`BitNet` fork (`main`)](https://github.com/xxxn3m3s1sxxx/BitNet), [`utils/atlas_ternary_packer.py`](https://github.com/xxxn3m3s1sxxx/BitNet/blob/main/utils/atlas_ternary_packer.py) implements `quantize_ternary`, `pack_ternary` and `unpack_ternary` using a `np.uint8` array (**1 byte per 4 codes — real 2-bit packing**). Executing that file directly (`python utils/atlas_ternary_packer.py`) exits 0 and prints:
+The items below describe issues that were reproduced on `master` before the D2 fix was merged. They are kept as historical audit notes; the current `master` state is listed in **Current state (verified on master)**.
+
+Historical findings (pre-D2):
+1. **`workflows/*.yml` were not in the GitHub Actions path and their triggers did not target `master`:** GitHub Actions only loads workflows from `.github/workflows/`. The draft files lived under `workflows/` and their triggers targeted `main`/`develop` instead of `master`.
+2. **Both YAML files were syntactically invalid as committed:** Embedded Python lines inside `run: |` blocks started at column 0, terminating the YAML block scalar early. `yaml.safe_load` raised `yaml.scanner.ScannerError` on both files.
+3. **`workflows/heartbeat.yml` inline Python failed on its own test data and used 32-bit packing:** the test data included non-ternary values (`0.5`, `-0.3`) while asserting detection would pass; the inline packer stored 4 codes in a 32-bit integer (8 bits/value, not 2 bits/value); and it installed `struct` from PyPI even though `struct` is a Python standard-library module.
+4. **`workflows/bitnet-test.yml` imported a missing module:** it imported `atlas_packer` before that module existed in the repository and used a ratio threshold calibrated for 1 byte/value.
+5. **Where working prototype functions actually existed:**
+   In the [`BitNet` fork (`main`)](https://github.com/xxxn3m3s1sxxx/BitNet), [`utils/atlas_ternary_packer.py`](https://github.com/xxxn3m3s1sxxx/BitNet/blob/main/utils/atlas_ternary_packer.py) implements `quantize_ternary`, `pack_ternary` and `unpack_ternary` using 1 byte per 4 codes (real 2-bit packing). Executing that file directly (`python utils/atlas_ternary_packer.py`) exits 0 and prints:
    ```text
    Original: 32 bytes (8 x float32)
    Packed:   2 bytes (8 x 2-bit)
    Compression: 16.0x
    Round-trip OK: True
    ```
-   Note that this `16.0x` is measured against **float32** test input (against float16 input the same packing is **8×**), and the file's own module docstring still says `4x` — another leftover inconsistency.
+   Note that this `16.0x` is measured against **float32** test input (against float16 input the same packing is **8x**), and the file's own module docstring still says `4x` - another leftover inconsistency.
 
-   Its companion script [`utils/atlas_tq1_0_validation.py`](https://github.com/xxxn3m3s1sxxx/BitNet/blob/main/utils/atlas_tq1_0_validation.py) reports `Memory Reduction: 87.50%` (float16 → 2-bit = 8×, correct for raw weight payload) and `"BIT-EXACT RECONSTRUCTION SUCCESSFUL"`, **but** it checks `np.array_equal(ternary, restored)` — equality with the already-quantized ternary values, **not** with the original float16 weights. Converting general float16 weights to `{-1, 0, +1}` is lossy. Also, despite its filename/log label, this script packs 4 codes per byte (2 bits/value) and is **not** llama.cpp's `TQ1_0` block format (which packs 5 trits per byte in base 3, ~1.6 bit/trit plus block scales).
+   Its companion script [`utils/atlas_tq1_0_validation.py`](https://github.com/xxxn3m3s1sxxx/BitNet/blob/main/utils/atlas_tq1_0_validation.py) reports `Memory Reduction: 87.50%` (float16 to 2-bit = 8x, correct for raw weight payload) and `"BIT-EXACT RECONSTRUCTION SUCCESSFUL"`, **but** it checks `np.array_equal(ternary, restored)` - equality with the already-quantized ternary values, **not** with the original float16 weights. Converting general float16 weights to `{-1, 0, +1}` is lossy. Also, despite its filename/log label, this script packs 4 codes per byte (2 bits/value) and is **not** llama.cpp's `TQ1_0` block format (which packs 5 trits per byte in base 3, ~1.6 bit/trit plus block scales).
 
+**Current state (verified on master):**
+- `workflows/bitnet-test.yml` and `workflows/heartbeat.yml` parse with `yaml.safe_load` and use `master`/PR triggers. The inline Python blocks are valid, `struct` is not installed from PyPI, and the heartbeat test uses non-ternary input as a false case.
+- `workflows/bitnet-test.yml` imports `quantize_ternary, pack_ternary, unpack_ternary, compression_ratio_fp32` from `atlas_packer.py` and runs `python atlas_packer.py benchmark synthetic --count 10000 --seed 0`.
+- `atlas_packer.py` exists in the repository root and provides `quantize_ternary`, `pack_ternary`, `unpack_ternary`, `compression_ratio_fp32`, and a `benchmark synthetic` CLI.
+- `workflows/*.yml` are still reference drafts under `workflows/` (not `.github/workflows/`) and are **not executed automatically** by GitHub Actions from this repository path.
+- `proposals/` does not exist in this repository.
 
+## `atlas_packer.py` benchmark behavior
 
-**Fixes applied in this PR branch (local evidence, 2026-12-31):**
-- `workflows/heartbeat.yml`: YAML repaired (Python block indented inside `run: |`), `pip install struct` removed (`struct` is stdlib), trigger set to `master`/PR, detection test uses non-ternary input (`0.5/-0.3`) as a *false* case (no self-contradictory assertion), packing is real 2-bit payload (4 values/byte) with explicit 4x-vs-int8 / 16x-vs-FP32 math, roundtrip covers 100/1000/10000.
-- `workflows/bitnet-test.yml`: YAML repaired, `pip install struct` removed, imports now target existing `atlas_packer.py`, benchmark runs `python atlas_packer.py benchmark synthetic --count 10000 --seed 0` (no external GGUF/model), ratio check asserts payload-only `>= 15.9x` vs FP32 (16x expected for 2-bit).
-- `atlas_packer.py`: minimal reference module/CLI added (`quantize_ternary`, `pack_ternary`, `unpack_ternary`, `compression_ratio_fp32`, `benchmark synthetic`).
-- Status remains **draft/reference**: files stay under `workflows/` (not `.github/workflows/`) and are not auto-executed by GitHub Actions from this repo path.
+- `python atlas_packer.py benchmark synthetic --count <N> [--seed S]` generates synthetic ternary-like float32 input, quantizes to `{-1, 0, +1}`, packs payload bytes (2 bits/value, 4 values/byte), unpacks, and reports `payload_bytes`, `original_bytes`, `compression_vs_fp32`, and `roundtrip`.
+- `--count` must be a positive integer (`count >= 1`); invalid counts return exit code `2` with a clear stderr message (no traceback). Unsupported sources return exit code `2`.
+- For a valid synthetic run, the benchmark exits `0` only when `roundtrip=ok` and `payload_bytes == (count + 3) // 4` (the expected 2-bit packed size). It exits `1` with a stderr message on roundtrip failure or payload-size mismatch.
+- The reported `compression_vs_fp32` is payload-only. It is `16.00x` when `count` is divisible by 4; for `count % 4 != 0` it is lower because the final packed byte includes padding bits (for example `count=61` => `payload_bytes=16`, ratio `15.25x`) while the roundtrip remains exact.
+- Automated tests: `python -m pytest -q` (see `tests/test_atlas_packer.py`).
 
 ## Documentation & Related Repositories
 
