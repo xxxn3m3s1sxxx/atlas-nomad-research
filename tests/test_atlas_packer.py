@@ -319,3 +319,28 @@ def test_cli_benchmark_count_61_and_pack_subcommand_rejected() -> None:
 
     proc_pack = run_benchmark_cli("pack")
     assert proc_pack.returncode != 0
+
+
+# --- D5: quantize threshold validation (NaN/Inf/bool) ---
+
+
+@pytest.mark.parametrize("threshold", [float("nan"), float("inf"), float("-inf"), True, False])
+def test_quantize_ternary_rejects_nonfinite_or_bool_threshold(threshold) -> None:
+    with pytest.raises(ValueError, match="threshold"):
+        quantize_ternary(np.array([-1.0, -0.2, 0.0, 0.2, 1.0], dtype=np.float32), threshold=threshold)
+
+
+@pytest.mark.parametrize(
+    ("threshold", "expected"),
+    [
+        (0.0, [-1, -1, 0, 1, 1]),
+        (-0.0, [-1, -1, 0, 1, 1]),
+        (0.1, [-1, -1, 0, 1, 1]),
+        (0.5, [-1, 0, 0, 0, 1]),
+        (1.0, [0, 0, 0, 0, 0]),
+    ],
+)
+def test_quantize_ternary_accepts_finite_numeric_thresholds(threshold: float, expected: list[int]) -> None:
+    values = np.array([-1.0, -0.2, 0.0, 0.2, 1.0], dtype=np.float32)
+    out = quantize_ternary(values, threshold=threshold)
+    assert out.tolist() == expected
