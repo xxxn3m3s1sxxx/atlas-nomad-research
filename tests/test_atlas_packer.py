@@ -320,6 +320,18 @@ def test_unpack_ternary_accepts_numpy_integer_count() -> None:
     assert out.tolist() == [1, 0]
 
 
+@pytest.mark.parametrize("data", ["hello", [0x06], 123, None])
+def test_unpack_ternary_rejects_non_bytes_like_data(data) -> None:
+    with pytest.raises(ValueError, match="data must be bytes-like"):
+        unpack_ternary(data, 1)
+
+
+def test_unpack_ternary_accepts_bytes_like_data() -> None:
+    assert unpack_ternary(bytearray(b"\x06"), 2).tolist() == [1, 0]
+    assert unpack_ternary(memoryview(b"\x06"), 2).tolist() == [1, 0]
+
+
+
 
 def test_cli_benchmark_count_61_and_pack_subcommand_rejected() -> None:
     proc = run_benchmark_cli("benchmark", "synthetic", "--count", "61", "--seed", "0")

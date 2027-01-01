@@ -81,6 +81,8 @@ def unpack_ternary(data: bytes, count: int) -> np.ndarray:
     count = int(count)
     if count < 0:
         raise ValueError("count must be >= 0")
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        raise ValueError(f"data must be bytes-like (got {type(data).__name__})")
     needed = (count + 3) // 4
     if len(data) < needed:
         raise ValueError(f"payload too short: need {needed} bytes for {count} values, got {len(data)}")
