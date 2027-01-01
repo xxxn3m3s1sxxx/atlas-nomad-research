@@ -114,6 +114,9 @@ def _run_benchmark(source: str, count: int, seed: int) -> int:
     if count < 1:
         print(f"count must be >= 1 (got {count})", file=sys.stderr)
         return 2
+    if isinstance(seed, bool) or not isinstance(seed, numbers.Integral) or seed < 0:
+        print(f"seed must be a non-negative integer (got {seed!r})", file=sys.stderr)
+        return 2
     rng = np.random.default_rng(seed)
     original = rng.choice(np.array([-1.0, 0.0, 1.0], dtype=np.float32), size=count)
     ternary = quantize_ternary(original)
