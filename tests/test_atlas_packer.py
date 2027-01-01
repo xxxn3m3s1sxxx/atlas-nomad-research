@@ -296,6 +296,16 @@ def test_compression_ratio_fp32_valid_values_and_empty_payload() -> None:
         compression_ratio_fp32(1, b"")
 
 
+@pytest.mark.parametrize("count", [True, False, 1.0, 1.5, float("nan"), float("inf"), float("-inf"), "4", None])
+def test_compression_ratio_fp32_rejects_bool_and_non_integer_count(count) -> None:
+    with pytest.raises(ValueError, match="original_count must be a positive integer"):
+        compression_ratio_fp32(count, b"\x05")
+
+
+def test_compression_ratio_fp32_accepts_numpy_integer_count() -> None:
+    assert compression_ratio_fp32(np.int64(4), b"\x05") == 16.0
+
+
 def test_unpack_ternary_boundaries_and_reserved_decode() -> None:
     empty = unpack_ternary(b"", 0)
     assert empty.shape == (0,)
