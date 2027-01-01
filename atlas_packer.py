@@ -10,6 +10,7 @@ explicit count so padding is not confused with data.
 from __future__ import annotations
 
 import argparse
+import math
 import numbers
 import sys
 from typing import Iterable
@@ -23,11 +24,15 @@ BITS_TO_TERNARY = {0b00: -1, 0b01: 0, 0b10: 1, 0b11: 0}
 def quantize_ternary(values: np.ndarray, threshold: float = 0.1) -> np.ndarray:
     """Quantize numeric values to ternary {-1, 0, +1}.
 
-    `threshold` must be >= 0. Values > threshold become +1, values < -threshold
-    become -1, and values in between (including exact +/-threshold) become 0.
+    `threshold` must be a finite, non-bool numeric value >= 0. Values > threshold
+    become +1, values < -threshold become -1, and values in between (including
+    exact +/-threshold) become 0.
     """
-    if threshold < 0:
-        raise ValueError(f"threshold must be >= 0 (got {threshold})")
+    if isinstance(threshold, bool) or not isinstance(threshold, numbers.Real):
+        raise ValueError(f"threshold must be a finite non-bool numeric value >= 0 (got {threshold!r})")
+    threshold = float(threshold)
+    if not math.isfinite(threshold) or threshold < 0:
+        raise ValueError(f"threshold must be >= 0 and finite (got {threshold!r})")
     arr = np.asarray(values)
     return np.where(arr > threshold, 1, np.where(arr < -threshold, -1, 0)).astype(np.int8)
 
