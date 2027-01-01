@@ -72,9 +72,13 @@ def pack_ternary(values: Iterable[int]) -> bytes:
 def unpack_ternary(data: bytes, count: int) -> np.ndarray:
     """Unpack `count` ternary values from payload bytes.
 
-    `count` must be >= 0 and payload must contain at least ceil(count/4) bytes.
-    2-bit code 0b11 decodes to 0 (reserved/unused; padding uses ternary 0 = 0b01).
+    `count` must be a non-negative integer and payload must contain at least
+    ceil(count/4) bytes. 2-bit code 0b11 decodes to 0 (reserved/unused; padding
+    uses ternary 0 = 0b01).
     """
+    if isinstance(count, bool) or not isinstance(count, numbers.Integral):
+        raise ValueError(f"count must be a non-negative integer (got {count!r})")
+    count = int(count)
     if count < 0:
         raise ValueError("count must be >= 0")
     needed = (count + 3) // 4

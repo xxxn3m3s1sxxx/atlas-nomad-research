@@ -309,6 +309,18 @@ def test_unpack_ternary_boundaries_and_reserved_decode() -> None:
     assert unpack_ternary(bytes([0xFF]), 4).tolist() == [0, 0, 0, 0]
 
 
+@pytest.mark.parametrize("count", [True, False, 1.0, 2.5, -1.5, "1", None])
+def test_unpack_ternary_rejects_bool_and_non_integer_count(count) -> None:
+    with pytest.raises(ValueError, match="count must be a non-negative integer"):
+        unpack_ternary(b"\x06", count)
+
+
+def test_unpack_ternary_accepts_numpy_integer_count() -> None:
+    out = unpack_ternary(b"\x06", np.int64(2))
+    assert out.tolist() == [1, 0]
+
+
+
 def test_cli_benchmark_count_61_and_pack_subcommand_rejected() -> None:
     proc = run_benchmark_cli("benchmark", "synthetic", "--count", "61", "--seed", "0")
     assert proc.returncode == 0, proc.stderr
