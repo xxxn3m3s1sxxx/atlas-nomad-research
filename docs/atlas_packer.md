@@ -82,7 +82,7 @@ Signatures / behavior:
 - `quantize_ternary(values, threshold: float = 0.1) -> np.ndarray` returns `np.int8` in `{-1, 0, +1}`. `threshold` must be `>= 0` (otherwise `ValueError`). Comparisons are strict (`> threshold` / `< -threshold`).
 - `pack_ternary(values: Iterable[int]) -> bytes` returns payload bytes (4 values/byte). It accepts integer values in `{-1, 0, +1}` (`numbers.Integral`, excluding `bool`/`np.bool_`); floats, strings, booleans and out-of-range integers raise `ValueError("non-ternary value: ...")` before packing. Use `quantize_ternary` first for float weights.
 - `unpack_ternary(data: bytes | bytearray | memoryview, count: int) -> np.ndarray` returns `np.int8` of length `count`. `data` must be bytes-like (`bytes`, `bytearray`, `memoryview`), otherwise `ValueError`. `count` must be a non-negative integer (not bool, not a non-Integral type) and payload must contain at least `ceil(count/4)` bytes; otherwise `ValueError`. Code `0b11` decodes to `0`.
-- `compression_ratio_fp32(original_count: int, packed: bytes) -> float` returns `(original_count * 4) / len(packed)`. Requires `original_count >= 1` and non-empty `packed` (`ValueError` otherwise).
+- `compression_ratio_fp32(original_count: int, packed: bytes | bytearray | memoryview) -> float` returns `(original_count * 4) / len(packed)`. `packed` must be bytes-like and non-empty; `original_count` must be a positive integer (not bool). Otherwise `ValueError`.
 
 The external BitNet fork's `utils/atlas_ternary_packer.py` is a separate prototype (not part of this repository).
 
@@ -105,4 +105,4 @@ roundtrip=ok
 
 Notes:
 - `benchmark` is the only CLI subcommand. There is **no** `pack` CLI subcommand (`python atlas_packer.py pack ...` exits with argparse error / non-zero exit code); use the Python `pack_ternary(...)` API for packing.
-- `--count` must be `>= 1`; invalid count/source exits with code `2` and a clear error message (no traceback).
+- `--count` must be `>= 1` and `--seed` must be a non-negative integer; invalid count/seed/source exits with code `2` and a clear error message (no traceback).
