@@ -10,6 +10,7 @@ explicit count so padding is not confused with data.
 from __future__ import annotations
 
 import argparse
+import numbers
 import sys
 from typing import Iterable
 
@@ -20,14 +21,31 @@ BITS_TO_TERNARY = {0b00: -1, 0b01: 0, 0b10: 1, 0b11: 0}
 
 
 def quantize_ternary(values: np.ndarray, threshold: float = 0.1) -> np.ndarray:
-    """Quantize numeric values to ternary {-1, 0, +1}."""
+    """Quantize numeric values to ternary {-1, 0, +1}.
+
+    `threshold` must be >= 0. Values > threshold become +1, values < -threshold
+    become -1, and values in between (including exact +/-threshold) become 0.
+    """
+    if threshold < 0:
+        raise ValueError(f"threshold must be >= 0 (got {threshold})")
     arr = np.asarray(values)
     return np.where(arr > threshold, 1, np.where(arr < -threshold, -1, 0)).astype(np.int8)
 
 
 def pack_ternary(values: Iterable[int]) -> bytes:
-    """Pack ternary values into payload bytes (4 values per byte, 2 bits each)."""
-    arr = np.asarray(list(values), dtype=np.int8)
+    """Pack ternary values into payload bytes (4 values per byte, 2 bits each).
+
+    Accepts integer values in {-1, 0, +1} (numbers.Integral, excluding bool).
+    Floats, strings, booleans, and out-of-range integers raise ValueError.
+    Use `quantize_ternary` first for float weights.
+    """
+    raw = list(values)
+    validated: list[int] = []
+    for v in raw:
+        if not (isinstance(v, numbers.Integral) and not isinstance(v, (bool, np.bool_)) and int(v) in (-1, 0, 1)):
+            raise ValueError(f"non-ternary value: {v}")
+        validated.append(int(v))
+    arr = np.asarray(validated, dtype=np.int8)
     if arr.size == 0:
         return b""
     pad = (-arr.size) % 4
@@ -47,7 +65,11 @@ def pack_ternary(values: Iterable[int]) -> bytes:
 
 
 def unpack_ternary(data: bytes, count: int) -> np.ndarray:
-    """Unpack `count` ternary values from payload bytes."""
+    """Unpack `count` ternary values from payload bytes.
+
+    `count` must be >= 0 and payload must contain at least ceil(count/4) bytes.
+    2-bit code 0b11 decodes to 0 (reserved/unused; padding uses ternary 0 = 0b01).
+    """
     if count < 0:
         raise ValueError("count must be >= 0")
     needed = (count + 3) // 4
@@ -64,6 +86,8 @@ def unpack_ternary(data: bytes, count: int) -> np.ndarray:
 
 def compression_ratio_fp32(original_count: int, packed: bytes) -> float:
     """Payload-only compression ratio vs FP32 (4 bytes/value)."""
+    if original_count < 1:
+        raise ValueError(f"original_count must be >= 1 (got {original_count})")
     if len(packed) == 0:
         raise ValueError("packed payload is empty")
     return (original_count * 4) / len(packed)

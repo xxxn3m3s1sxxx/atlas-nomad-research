@@ -50,6 +50,13 @@ Files tracked in this repository (`git ls-files`):
 
 Note: `proposals/` does **not** exist in this repository.
 
+## Python API validation
+
+- `pack_ternary(values)` accepts integer values in `{-1, 0, +1}` only (`numbers.Integral`, excluding `bool`/`np.bool_`). Floats, strings, booleans, and out-of-range integers raise `ValueError("non-ternary value: ...")` before packing. Quantize float weights with `quantize_ternary` first.
+- `quantize_ternary(values, threshold=0.1)` requires `threshold >= 0` (otherwise `ValueError`); comparisons are strict (`> threshold` / `< -threshold`).
+- `compression_ratio_fp32(original_count, packed)` requires `original_count >= 1` and non-empty `packed` (otherwise `ValueError`); ratio is payload-only `(original_count * 4) / len(packed)`.
+- `unpack_ternary(data, count)` requires `count >= 0` and enough payload bytes; code `0b11` decodes to `0` (reserved/unused). Padding uses ternary `0` (`0b01`), not `0b11`.
+
 ## Audit Findings on the Included Drafts (reproduced 2026-12-31 on master; D2 fixes merged on master)
 
 The items below describe issues that were reproduced on `master` before the D2 fix was merged. They are kept as historical audit notes; the current `master` state is listed in **Current state (verified on master)**.

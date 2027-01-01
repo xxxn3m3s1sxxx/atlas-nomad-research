@@ -168,3 +168,154 @@ def test_yaml_import_path_functions_work() -> None:
     assert np.array_equal(restored, ternary)
     assert len(packed) == 2
     assert ratio == 16.0
+
+
+# --- D3: input validation / contract tests (added) ---
+
+
+def _expected_pack_bytes(values):
+    # Independent formula (bit layout spec): 4 values per byte, 2 bits each.
+    ternary_to_bits = {-1: 0b00, 0: 0b01, 1: 0b10}
+    vals = list(values)
+    pad = (-len(vals)) % 4
+    vals = vals + [0] * pad
+    out = bytearray()
+    for i in range(0, len(vals), 4):
+        b = 0
+        for j in range(4):
+            b |= ternary_to_bits[int(vals[i + j])] << (j * 2)
+        out.append(b)
+    return bytes(out)
+
+
+@pytest.mark.parametrize(
+    "bad_input",
+    [
+        [0.5, -0.5],
+        [1.9],
+        [1.0],
+        [0.0],
+        np.array([0.5, 0.0], dtype=np.float32),
+        np.array([1.0, -1.0], dtype=np.float64),
+    ],
+)
+def test_pack_ternary_rejects_floats(bad_input) -> None:
+    with pytest.raises(ValueError, match="non-ternary value"):
+        pack_ternary(bad_input)
+
+
+@pytest.mark.parametrize(
+    "bad_input",
+    [
+        [True],
+        [False],
+        [True, False],
+        np.array([True, False]),
+    ],
+)
+def test_pack_ternary_rejects_booleans(bad_input) -> None:
+    with pytest.raises(ValueError, match="non-ternary value"):
+        pack_ternary(bad_input)
+
+
+@pytest.mark.parametrize("bad_input", ["1010", ["1", "0"]])
+def test_pack_ternary_rejects_strings(bad_input) -> None:
+    with pytest.raises(ValueError, match="non-ternary value"):
+        pack_ternary(bad_input)
+
+
+@pytest.mark.parametrize(
+    "bad_input",
+    [
+        [2],
+        [-2],
+        [128],
+        [-129],
+        np.array([128], dtype=np.int64),
+        np.array([255], dtype=np.uint8),
+    ],
+)
+def test_pack_ternary_rejects_out_of_range_ints(bad_input) -> None:
+    with pytest.raises(ValueError, match="non-ternary value"):
+        pack_ternary(bad_input)
+
+
+def test_pack_ternary_accepts_valid_integral_inputs_and_empty() -> None:
+    assert pack_ternary([]) == b""
+    assert pack_ternary([-1, 0, 1]) == pack_ternary(np.array([-1, 0, 1], dtype=np.int8))
+    assert pack_ternary([-1, 0, 1]) == pack_ternary(np.array([-1, 0, 1], dtype=np.int64))
+    gen = (v for v in [-1, 0, 1, -1])
+    assert pack_ternary(gen) == pack_ternary([-1, 0, 1, -1])
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ([1, 0, -1, 1], b"\x86"),
+        ([-1, 0, 1, 0], b"\x64"),
+        ([1], b"\x56"),
+        ([-1], b"\x54"),
+        ([0], b"\x55"),
+    ],
+)
+def test_pack_ternary_gold_bytes_match_formula(values, expected) -> None:
+    # Explicit gold literals AND independent formula (no tautology).
+    assert _expected_pack_bytes(values) == expected
+    assert pack_ternary(values) == expected
+
+
+def test_pack_ternary_roundtrip_non_multiple_of_4() -> None:
+    t = np.array([-1, 1, 0, 1, -1], dtype=np.int8)
+    packed = pack_ternary(t)
+    restored = unpack_ternary(packed, 5)
+    assert np.array_equal(restored, t)
+    assert len(packed) == 2
+
+
+@pytest.mark.parametrize("threshold", [-0.1, -1])
+def test_quantize_ternary_rejects_negative_threshold(threshold: float) -> None:
+    with pytest.raises(ValueError, match="threshold must be >= 0"):
+        quantize_ternary([0.0], threshold=threshold)
+
+
+def test_quantize_ternary_threshold_zero_and_boundary() -> None:
+    assert quantize_ternary([-0.5, 0.0, 0.5], threshold=0).tolist() == [-1, 0, 1]
+    assert quantize_ternary([-0.2, -0.1, 0.0, 0.1, 0.2], threshold=0.1).tolist() == [-1, 0, 0, 0, 1]
+
+
+@pytest.mark.parametrize("count", [0, -5])
+def test_compression_ratio_fp32_rejects_non_positive_count(count: int) -> None:
+    with pytest.raises(ValueError, match="original_count must be >= 1"):
+        compression_ratio_fp32(count, b"\x00")
+
+
+def test_compression_ratio_fp32_valid_values_and_empty_payload() -> None:
+    assert compression_ratio_fp32(1, b"\x1b") == 4.0
+    assert compression_ratio_fp32(61, bytes(16)) == 15.25
+    with pytest.raises(ValueError, match="packed payload is empty"):
+        compression_ratio_fp32(1, b"")
+
+
+def test_unpack_ternary_boundaries_and_reserved_decode() -> None:
+    empty = unpack_ternary(b"", 0)
+    assert empty.shape == (0,)
+    assert empty.dtype == np.int8
+    with pytest.raises(ValueError):
+        unpack_ternary(b"", -1)
+    with pytest.raises(ValueError):
+        unpack_ternary(b"", -5)
+    with pytest.raises(ValueError):
+        unpack_ternary(b"\x00", 5)
+    assert unpack_ternary(bytes([0xFF]), 4).tolist() == [0, 0, 0, 0]
+
+
+def test_cli_benchmark_count_61_and_pack_subcommand_rejected() -> None:
+    proc = run_benchmark_cli("benchmark", "synthetic", "--count", "61", "--seed", "0")
+    assert proc.returncode == 0, proc.stderr
+    assert "payload_bytes=16" in proc.stdout
+    assert "compression_vs_fp32=15.25x" in proc.stdout
+    assert "roundtrip=ok" in proc.stdout
+    assert proc.stderr == ""
+
+    proc_pack = run_benchmark_cli("pack")
+    assert proc_pack.returncode != 0
