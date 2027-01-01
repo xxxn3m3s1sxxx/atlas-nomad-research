@@ -95,13 +95,15 @@ def unpack_ternary(data: bytes, count: int) -> np.ndarray:
     return np.asarray(out[:count], dtype=np.int8)
 
 
-def compression_ratio_fp32(original_count: int, packed: bytes) -> float:
+def compression_ratio_fp32(original_count: int, packed: bytes | bytearray | memoryview) -> float:
     """Payload-only compression ratio vs FP32 (4 bytes/value)."""
     if isinstance(original_count, bool) or not isinstance(original_count, numbers.Integral):
         raise ValueError(f"original_count must be a positive integer (got {original_count!r})")
     original_count = int(original_count)
     if original_count < 1:
         raise ValueError(f"original_count must be >= 1 (got {original_count})")
+    if not isinstance(packed, (bytes, bytearray, memoryview)):
+        raise ValueError(f"packed must be bytes-like (got {type(packed).__name__})")
     if len(packed) == 0:
         raise ValueError("packed payload is empty")
     return (original_count * 4) / len(packed)
