@@ -91,7 +91,7 @@ Historical findings (pre-D2):
 - `--count` must be a positive integer (`count >= 1`); invalid counts return exit code `2` with a clear stderr message (no traceback). Unsupported sources return exit code `2`.
 - For a valid synthetic run, the benchmark exits `0` only when `roundtrip=ok` and `payload_bytes == (count + 3) // 4` (the expected 2-bit packed size). It exits `1` with a stderr message on roundtrip failure or payload-size mismatch.
 - The reported `compression_vs_fp32` is payload-only. It is `16.00x` when `count` is divisible by 4; for `count % 4 != 0` it is lower because the final packed byte includes padding bits (for example `count=61` => `payload_bytes=16`, ratio `15.25x`) while the roundtrip remains exact.
-- Automated tests: `python -m pytest -q -W default -p no:cacheprovider` (82 passed on 2027-01-01, Python 3.14.3, Windows; see `tests/test_atlas_packer.py`).
+- Automated tests: `python -m pytest -q -W default -p no:cacheprovider` (105 passed on 2027-01-01, Python 3.14.3, Windows; see `tests/test_atlas_packer.py`).
 
 ## Documentation & Related Repositories
 

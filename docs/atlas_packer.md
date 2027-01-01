@@ -81,7 +81,7 @@ ratio = compression_ratio_fp32(len(ternary), packed)
 Signatures / behavior:
 - `quantize_ternary(values, threshold: float = 0.1) -> np.ndarray` returns `np.int8` in `{-1, 0, +1}`. `threshold` must be `>= 0` (otherwise `ValueError`). Comparisons are strict (`> threshold` / `< -threshold`).
 - `pack_ternary(values: Iterable[int]) -> bytes` returns payload bytes (4 values/byte). It accepts integer values in `{-1, 0, +1}` (`numbers.Integral`, excluding `bool`/`np.bool_`); floats, strings, booleans and out-of-range integers raise `ValueError("non-ternary value: ...")` before packing. Use `quantize_ternary` first for float weights.
-- `unpack_ternary(data: bytes, count: int) -> np.ndarray` returns `np.int8` of length `count`. `count` must be `>= 0` and payload must contain at least `ceil(count/4)` bytes; otherwise `ValueError`. Code `0b11` decodes to `0`.
+- `unpack_ternary(data: bytes | bytearray | memoryview, count: int) -> np.ndarray` returns `np.int8` of length `count`. `data` must be bytes-like (`bytes`, `bytearray`, `memoryview`), otherwise `ValueError`. `count` must be a non-negative integer (not bool, not a non-Integral type) and payload must contain at least `ceil(count/4)` bytes; otherwise `ValueError`. Code `0b11` decodes to `0`.
 - `compression_ratio_fp32(original_count: int, packed: bytes) -> float` returns `(original_count * 4) / len(packed)`. Requires `original_count >= 1` and non-empty `packed` (`ValueError` otherwise).
 
 The external BitNet fork's `utils/atlas_ternary_packer.py` is a separate prototype (not part of this repository).
