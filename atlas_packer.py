@@ -113,7 +113,7 @@ def _run_benchmark(source: str, count: int, seed: int) -> int:
     if source != "synthetic":
         print(f"[atlas_packer] unsupported source: {source} (use 'synthetic')", file=sys.stderr)
         return 2
-    if count < 1:
+    if isinstance(count, bool) or not isinstance(count, numbers.Integral) or count < 1:
         print(f"count must be >= 1 (got {count})", file=sys.stderr)
         return 2
     if isinstance(seed, bool) or not isinstance(seed, numbers.Integral) or seed < 0:
